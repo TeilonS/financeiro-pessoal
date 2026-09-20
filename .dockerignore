@@ -1,0 +1,11 @@
+target/
+data/
+.git/
+.claude/
+.idea/
+.vscode/
+_docs/
+_referencia-python/
+referencia-dashboard.jpg
+*.log
+.env
