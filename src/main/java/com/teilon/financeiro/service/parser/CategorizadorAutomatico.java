@@ -20,6 +20,17 @@ import java.util.Optional;
 @Component
 public class CategorizadorAutomatico {
 
+    /**
+     * Mínimo de letras para uma regra aprendida valer. Chave curta como "pix" ou
+     * "compra" aparece em transação de qualquer natureza e espalharia a categoria
+     * errada por tudo.
+     *
+     * <p>O mesmo número existe em {@code ExtratoService.CHAVE_MIN_LENGTH}, que o usa
+     * ao propagar a regra para as outras pendentes. Unificar as duas constantes
+     * quando a branch do item 1.4 for mesclada.
+     */
+    public static final int CHAVE_MIN_LENGTH = 8;
+
     // Palavras que identificam transferência entre contas próprias OU aporte em corretora.
     // ATENÇÃO: nunca incluir nome do usuário — PIX recebido de si mesmo é receita real.
     private static final List<String> TRANSFERENCIAS_PROPRIAS = List.of(
@@ -142,9 +153,15 @@ public class CategorizadorAutomatico {
 
         String desc = normalizar(descricao);
 
-        // 1. Regras aprendidas pelo usuário (prioridade máxima)
+        // 1. Regras aprendidas pelo usuário (prioridade máxima).
+        //    Só valem para o mesmo tipo: a regra foi aprendida ao classificar uma
+        //    despesa, e "Pix recebido de Fulano" é receita. Chave curta não vale,
+        //    senão "pix" levaria toda transação com essa palavra para a mesma
+        //    categoria.
         if (regrasUsuario != null) {
             for (RegraCategorizacao regra : regrasUsuario) {
+                if (regra.getChave() == null || regra.getChave().length() < CHAVE_MIN_LENGTH) continue;
+                if (regra.getCategoria() == null || regra.getCategoria().getTipo() != tipo) continue;
                 if (desc.contains(regra.getChave())) {
                     return Optional.of(regra.getCategoria());
                 }
@@ -161,18 +178,13 @@ public class CategorizadorAutomatico {
             boolean bate = keywords.stream().anyMatch(desc::contains);
             if (!bate) continue;
 
-            // Busca categoria do usuário que case com candidato e tipo
+            // Busca categoria do usuário que case com candidato E tipo.
+            // Não existe mais tentativa sem o filtro de tipo: jogar uma despesa numa
+            // categoria de receita (ou o contrário) é pior do que mandar para revisão,
+            // porque entra errado no saldo sem ninguém perceber.
             for (String candidato : nomesCandidatos) {
                 Optional<Categoria> cat = categorias.stream()
                         .filter(c -> c.getTipo() == tipo)
-                        .filter(c -> normalizar(c.getNome()).contains(candidato))
-                        .findFirst();
-                if (cat.isPresent()) return cat;
-            }
-
-            // Fallback sem filtro de tipo
-            for (String candidato : nomesCandidatos) {
-                Optional<Categoria> cat = categorias.stream()
                         .filter(c -> normalizar(c.getNome()).contains(candidato))
                         .findFirst();
                 if (cat.isPresent()) return cat;
