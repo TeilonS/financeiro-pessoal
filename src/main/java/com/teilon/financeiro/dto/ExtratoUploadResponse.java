@@ -8,5 +8,6 @@ public record ExtratoUploadResponse(
         String formato,
         int totalTransacoes,
         int autoConfirmadas,
+        int duplicadasIgnoradas,
         List<TransacaoPendenteResponse> transacoes
 ) {}

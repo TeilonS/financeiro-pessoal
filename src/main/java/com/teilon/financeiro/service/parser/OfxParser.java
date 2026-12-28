@@ -47,6 +47,7 @@ public class OfxParser {
         String dtPosted = extrairTag(bloco, "DTPOSTED");
         String trnAmt = extrairTag(bloco, "TRNAMT");
         String memo = extrairTag(bloco, "MEMO");
+        String fitid = extrairTag(bloco, "FITID");
 
         if (trnAmt == null || dtPosted == null) return null;
 
@@ -81,7 +82,8 @@ public class OfxParser {
 
         String descricao = memo != null ? memo.trim() : "Transação importada";
 
-        return new TransacaoImportada(descricao, valor, data, tipo);
+        return new TransacaoImportada(descricao, valor, data, tipo,
+                fitid != null && !fitid.isBlank() ? fitid.trim() : null);
     }
 
     private String extrairTag(String bloco, String tag) {

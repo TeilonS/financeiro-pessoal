@@ -51,4 +51,12 @@ public class TransacaoPendente {
     @Column(nullable = false)
     @Builder.Default
     private boolean possivelTransferencia = false;
+
+    /**
+     * Identificador que o banco dá à transação no OFX (tag FITID). Aceita nulo:
+     * os CSV não trazem identificador, e o que foi importado antes desta coluna
+     * existir também não tem.
+     */
+    @Column(length = 255)
+    private String fitid;
 }

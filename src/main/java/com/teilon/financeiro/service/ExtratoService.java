@@ -39,6 +39,7 @@ public class ExtratoService {
     private final CsvBradescoParser csvBradescoParser;
     private final CsvBBParser csvBBParser;
     private final CategorizadorAutomatico categorizador;
+    private final DetectorDuplicatas detectorDuplicatas;
 
     private final ExtratoBrutoRepository extratoRepository;
     private final TransacaoPendenteRepository transacaoPendenteRepository;
@@ -72,6 +73,23 @@ public class ExtratoService {
                     "Nenhuma transação encontrada no arquivo. Verifique o formato selecionado.");
         }
 
+        // Pula o que já foi importado antes. Comparamos só dentro do intervalo de
+        // datas do arquivo: fora dele não existe duplicata possível.
+        LocalDate menorData = importadas.stream().map(TransacaoImportada::data)
+                .min(LocalDate::compareTo).orElseThrow();
+        LocalDate maiorData = importadas.stream().map(TransacaoImportada::data)
+                .max(LocalDate::compareTo).orElseThrow();
+        List<TransacaoPendente> jaImportadas = transacaoPendenteRepository
+                .findAllByUsuarioAndDataBetween(usuario, menorData, maiorData);
+
+        DetectorDuplicatas.Resultado separadas = detectorDuplicatas.separar(importadas, jaImportadas);
+        List<TransacaoImportada> novas = separadas.novas();
+
+        if (separadas.duplicadas() > 0) {
+            log.info("Extrato '{}': {} de {} transações já estavam importadas e foram puladas",
+                    file.getOriginalFilename(), separadas.duplicadas(), importadas.size());
+        }
+
         ExtratoBruto extrato = extratoRepository.save(ExtratoBruto.builder()
                 .nomeArquivo(file.getOriginalFilename())
                 .formato(formato)
@@ -85,7 +103,7 @@ public class ExtratoService {
         List<TransacaoPendente> todasPendentes = new ArrayList<>();
         List<Lancamento> autoLancamentos = new ArrayList<>();
 
-        for (TransacaoImportada t : importadas) {
+        for (TransacaoImportada t : novas) {
             boolean transferencia = categorizador.ehPossivelTransferencia(t.descricao());
 
             // Possível transferência entre contas próprias → vai para PENDENTE com flag,
@@ -96,6 +114,7 @@ public class ExtratoService {
                         .valor(t.valor())
                         .data(t.data())
                         .tipo(t.tipo())
+                        .fitid(t.fitid())
                         .extrato(extrato)
                         .usuario(usuario)
                         .status(StatusTransacao.PENDENTE)
@@ -113,6 +132,7 @@ public class ExtratoService {
                     .valor(t.valor())
                     .data(t.data())
                     .tipo(t.tipo())
+                    .fitid(t.fitid())
                     .extrato(extrato)
                     .usuario(usuario)
                     .categoriaSugerida(sugerida)
@@ -160,6 +180,7 @@ public class ExtratoService {
                 extrato.getFormato().name(),
                 importadas.size(),
                 autoLancamentos.size(),
+                separadas.duplicadas(),
                 responses
         );
     }
