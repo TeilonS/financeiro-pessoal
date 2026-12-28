@@ -1,5 +1,6 @@
 package com.teilon.financeiro.service;
 
+import com.teilon.financeiro.model.StatusTransacao;
 import com.teilon.financeiro.model.TransacaoPendente;
 import com.teilon.financeiro.service.parser.TransacaoImportada;
 import org.springframework.stereotype.Component;
@@ -10,13 +11,16 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * Separa, de um extrato recém-lido, o que já está no banco do que é novo.
+ *
+ * <p>Princípio: <b>na dúvida, deixa entrar.</b> Uma transação que entra de novo
+ * aparece na tela e o usuário ignora com um clique. Uma transação descartada por
+ * engano some sem aviso e só volta por SQL. Por isso só conta como já importado
+ * o que tem evidência viva — ver {@link #contaComoJaImportada}.
  *
  * <p>Duas comparações, nesta ordem:
  *
@@ -34,63 +38,78 @@ import java.util.Set;
  * FITID. Se os dois lados têm FITID e eles diferem, são transações distintas — é
  * o próprio banco afirmando isso.
  *
- * <p>Classe sem estado e sem acesso a banco: quem chama traz os registros já
- * carregados.
+ * <p><b>Limitação conhecida:</b> a comparação por chave natural não distingue
+ * conta nem banco, porque {@code TransacaoPendente} não guarda essa informação.
+ * Duas contas do mesmo dono com uma despesa de mesmo valor, mesma data e mesma
+ * descrição ("Pix enviado", "Tarifa mensal") no mesmo arquivo-período contam como
+ * uma só. Quem chama deve devolver ao usuário a lista do que foi pulado, para que
+ * isso seja visível.
+ *
+ * <p>Classe sem estado e sem acesso a banco. <b>Quem chama é responsável por
+ * passar em {@code existentes} apenas registros do usuário autenticado.</b>
  */
 @Component
 public class DetectorDuplicatas {
 
     /**
      * @param novas      o que deve ser gravado
-     * @param duplicadas quantas foram puladas por já existirem
+     * @param duplicadas o que foi pulado por já existir, para mostrar ao usuário
      */
-    public record Resultado(List<TransacaoImportada> novas, int duplicadas) {}
+    public record Resultado(List<TransacaoImportada> novas, List<TransacaoImportada> duplicadas) {}
 
     public Resultado separar(List<TransacaoImportada> importadas, List<TransacaoPendente> existentes) {
         if (importadas == null || importadas.isEmpty()) {
-            return new Resultado(List.of(), 0);
+            return new Resultado(List.of(), List.of());
         }
 
-        Set<String> fitidsExistentes = new HashSet<>();
+        Map<String, TransacaoPendente> porFitid = new HashMap<>();
         // Por chave natural, a fila do que já está no banco. Os sem FITID ficam na
         // frente, para serem os primeiros a casar com uma transação que tem FITID.
-        Map<String, Deque<Boolean>> estoque = new HashMap<>();
+        Map<String, Deque<TransacaoPendente>> estoque = new HashMap<>();
 
         for (TransacaoPendente p : existentes == null ? List.<TransacaoPendente>of() : existentes) {
-            boolean temFitid = p.getFitid() != null && !p.getFitid().isBlank();
+            if (!contaComoJaImportada(p)) continue;
+
+            boolean temFitid = temFitid(p.getFitid());
             if (temFitid) {
-                fitidsExistentes.add(chaveFitid(p.getFitid(), p.getData(), p.getValor()));
+                porFitid.putIfAbsent(chaveFitid(p.getFitid(), p.getData(), p.getValor()), p);
             }
-            Deque<Boolean> fila = estoque.computeIfAbsent(
+            Deque<TransacaoPendente> fila = estoque.computeIfAbsent(
                     chaveNatural(p.getData(), p.getValor(), p.getTipo().name(), p.getDescricao()),
                     k -> new ArrayDeque<>());
-            if (temFitid) fila.addLast(true); else fila.addFirst(false);
+            if (temFitid) fila.addLast(p); else fila.addFirst(p);
         }
 
         List<TransacaoImportada> novas = new ArrayList<>();
-        int duplicadas = 0;
+        List<TransacaoImportada> duplicadas = new ArrayList<>();
 
         for (TransacaoImportada t : importadas) {
-            boolean temFitid = t.fitid() != null && !t.fitid().isBlank();
-            String chaveNat = chaveNatural(t.data(), t.valor(), t.tipo().name(), t.descricao());
-            Deque<Boolean> fila = estoque.get(chaveNat);
+            boolean temFitid = temFitid(t.fitid());
+            Deque<TransacaoPendente> fila =
+                    estoque.get(chaveNatural(t.data(), t.valor(), t.tipo().name(), t.descricao()));
 
-            if (temFitid && fitidsExistentes.contains(chaveFitid(t.fitid(), t.data(), t.valor()))) {
-                duplicadas++;
-                continue;
-            }
-
-            boolean casouPelaChaveNatural;
             if (temFitid) {
-                // Só casa com registro antigo sem FITID (importado antes de a coluna existir).
-                casouPelaChaveNatural = fila != null && !fila.isEmpty() && Boolean.FALSE.equals(fila.peekFirst());
-            } else {
-                casouPelaChaveNatural = fila != null && !fila.isEmpty();
+                TransacaoPendente casada = porFitid.remove(chaveFitid(t.fitid(), t.data(), t.valor()));
+                if (casada != null) {
+                    // Tira da fila também: a mesma linha do banco não pode absorver
+                    // uma segunda transação do arquivo pela chave natural.
+                    if (fila != null) fila.remove(casada);
+                    duplicadas.add(t);
+                    continue;
+                }
             }
 
-            if (casouPelaChaveNatural) {
-                fila.pollFirst();
-                duplicadas++;
+            // Com FITID, só casa com registro antigo sem FITID (gravado antes de a
+            // coluna existir). Sem FITID, casa com qualquer um.
+            boolean podeCasarPelaChaveNatural = fila != null && !fila.isEmpty()
+                    && (!temFitid || !temFitid(fila.peekFirst().getFitid()));
+
+            if (podeCasarPelaChaveNatural) {
+                TransacaoPendente casada = fila.pollFirst();
+                if (temFitid(casada.getFitid())) {
+                    porFitid.remove(chaveFitid(casada.getFitid(), casada.getData(), casada.getValor()));
+                }
+                duplicadas.add(t);
                 continue;
             }
 
@@ -98,6 +117,29 @@ public class DetectorDuplicatas {
         }
 
         return new Resultado(novas, duplicadas);
+    }
+
+    /**
+     * Só bloqueia a reimportação o registro que ainda representa algo vivo:
+     * uma transação esperando revisão, ou uma que virou lançamento e o lançamento
+     * ainda existe.
+     *
+     * <p>Fica de fora, de propósito:
+     * <ul>
+     *   <li><b>IGNORADA</b> — não existe "desfazer ignorar" na tela. Reimportar o
+     *       extrato é o único jeito de recuperar uma linha ignorada por engano.
+     *   <li><b>CONFIRMADA sem lançamento</b> — o lançamento foi apagado na tela de
+     *       Lançamentos, que desfaz o vínculo e deixa este registro órfão. Apagar
+     *       foi uma decisão do usuário; reimportar tem de conseguir trazer de volta.
+     * </ul>
+     */
+    private boolean contaComoJaImportada(TransacaoPendente p) {
+        if (p.getStatus() == StatusTransacao.PENDENTE) return true;
+        return p.getStatus() == StatusTransacao.CONFIRMADA && p.getLancamento() != null;
+    }
+
+    private boolean temFitid(String fitid) {
+        return fitid != null && !fitid.isBlank();
     }
 
     private String chaveFitid(String fitid, LocalDate data, BigDecimal valor) {

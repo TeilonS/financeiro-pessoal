@@ -3,6 +3,7 @@ package com.teilon.financeiro.service;
 import com.teilon.financeiro.dto.ConfirmarTransacaoRequest;
 import com.teilon.financeiro.dto.ExtratoUploadResponse;
 import com.teilon.financeiro.dto.PreviewItemResponse;
+import com.teilon.financeiro.dto.TransacaoDuplicadaResponse;
 import com.teilon.financeiro.dto.TransacaoPendenteResponse;
 import com.teilon.financeiro.model.*;
 import com.teilon.financeiro.repository.*;
@@ -84,10 +85,19 @@ public class ExtratoService {
 
         DetectorDuplicatas.Resultado separadas = detectorDuplicatas.separar(importadas, jaImportadas);
         List<TransacaoImportada> novas = separadas.novas();
+        List<TransacaoDuplicadaResponse> duplicadas = separadas.duplicadas().stream()
+                .map(TransacaoDuplicadaResponse::of).toList();
 
-        if (separadas.duplicadas() > 0) {
+        if (!duplicadas.isEmpty()) {
             log.info("Extrato '{}': {} de {} transações já estavam importadas e foram puladas",
-                    file.getOriginalFilename(), separadas.duplicadas(), importadas.size());
+                    file.getOriginalFilename(), duplicadas.size(), importadas.size());
+        }
+
+        // Arquivo inteiro repetido não vira registro de extrato: não teria nenhuma
+        // transação ligada a ele e só acumularia linha vazia a cada tentativa.
+        if (novas.isEmpty()) {
+            return new ExtratoUploadResponse(null, file.getOriginalFilename(), formato.name(),
+                    importadas.size(), 0, duplicadas.size(), List.of(), duplicadas);
         }
 
         ExtratoBruto extrato = extratoRepository.save(ExtratoBruto.builder()
@@ -180,8 +190,9 @@ public class ExtratoService {
                 extrato.getFormato().name(),
                 importadas.size(),
                 autoLancamentos.size(),
-                separadas.duplicadas(),
-                responses
+                duplicadas.size(),
+                responses,
+                duplicadas
         );
     }
 

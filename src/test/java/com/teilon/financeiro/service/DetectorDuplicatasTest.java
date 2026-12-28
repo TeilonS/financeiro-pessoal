@@ -1,5 +1,7 @@
 package com.teilon.financeiro.service;
 
+import com.teilon.financeiro.model.Lancamento;
+import com.teilon.financeiro.model.StatusTransacao;
 import com.teilon.financeiro.model.TipoTransacao;
 import com.teilon.financeiro.model.TransacaoPendente;
 import com.teilon.financeiro.model.Usuario;
@@ -33,7 +35,8 @@ class DetectorDuplicatasTest {
     private TransacaoPendente jaNoBanco(String descricao, String valor, String data, TipoTransacao tipo, String fitid) {
         return TransacaoPendente.builder()
                 .descricao(descricao).valor(new BigDecimal(valor)).data(LocalDate.parse(data))
-                .tipo(tipo).usuario(usuario).fitid(fitid).build();
+                .tipo(tipo).usuario(usuario).fitid(fitid)
+                .status(StatusTransacao.PENDENTE).build();
     }
 
     private TransacaoPendente comoJaGravada(TransacaoImportada t) {
@@ -50,13 +53,13 @@ class DetectorDuplicatasTest {
 
         var primeira = detector.separar(arquivo, List.of());
         assertThat(primeira.novas()).hasSize(2);
-        assertThat(primeira.duplicadas()).isZero();
+        assertThat(primeira.duplicadas()).isEmpty();
 
         var jaGravadas = primeira.novas().stream().map(this::comoJaGravada).toList();
 
         var segunda = detector.separar(arquivo, jaGravadas);
         assertThat(segunda.novas()).isEmpty();
-        assertThat(segunda.duplicadas()).isEqualTo(2);
+        assertThat(segunda.duplicadas()).hasSize(2);
     }
 
     @Test
@@ -70,7 +73,7 @@ class DetectorDuplicatasTest {
         var r = detector.separar(List.of(dia05, dia10, dia15), jaGravadas);
 
         assertThat(r.novas()).extracting(TransacaoImportada::descricao).containsExactly("Mercado");
-        assertThat(r.duplicadas()).isEqualTo(2);
+        assertThat(r.duplicadas()).hasSize(2);
     }
 
     @Test
@@ -80,7 +83,7 @@ class DetectorDuplicatasTest {
         var r = detector.separar(List.of(cafe, cafe), List.of());
 
         assertThat(r.novas()).hasSize(2);
-        assertThat(r.duplicadas()).isZero();
+        assertThat(r.duplicadas()).isEmpty();
     }
 
     @Test
@@ -90,7 +93,7 @@ class DetectorDuplicatasTest {
         var r = detector.separar(List.of(cafe, cafe), List.of(comoJaGravada(cafe)));
 
         assertThat(r.novas()).hasSize(1);
-        assertThat(r.duplicadas()).isEqualTo(1);
+        assertThat(r.duplicadas()).hasSize(1);
     }
 
     @Test
@@ -102,7 +105,7 @@ class DetectorDuplicatasTest {
         var r = detector.separar(List.of(primeira, segunda), List.of(comoJaGravada(primeira)));
 
         assertThat(r.novas()).extracting(TransacaoImportada::fitid).containsExactly("FIT002");
-        assertThat(r.duplicadas()).isEqualTo(1);
+        assertThat(r.duplicadas()).hasSize(1);
     }
 
     @Test
@@ -114,7 +117,7 @@ class DetectorDuplicatasTest {
         var r = detector.separar(List.of(doArquivo), List.of(antigo));
 
         assertThat(r.novas()).isEmpty();
-        assertThat(r.duplicadas()).isEqualTo(1);
+        assertThat(r.duplicadas()).hasSize(1);
     }
 
     @Test
@@ -126,15 +129,81 @@ class DetectorDuplicatasTest {
         var r = detector.separar(List.of(deOutroBanco), List.of(noBanco));
 
         assertThat(r.novas()).hasSize(1);
-        assertThat(r.duplicadas()).isZero();
+        assertThat(r.duplicadas()).isEmpty();
     }
 
     // ---------- dado chato ----------
 
+    // ---------- achados da revisão: o que NÃO pode contar como já importada ----------
+
+    @Test
+    void transacaoIgnoradaPodeVoltarNaReimportacao() {
+        // Não existe "desfazer ignorar" na tela. Reimportar é o único caminho de volta.
+        var ignorada = jaNoBanco("Farmácia", "48.70", "2026-12-10", TipoTransacao.DESPESA, "FIT001");
+        ignorada.setStatus(StatusTransacao.IGNORADA);
+        var doArquivo = importada("Farmácia", "48.70", "2026-12-10", TipoTransacao.DESPESA, "FIT001");
+
+        var r = detector.separar(List.of(doArquivo), List.of(ignorada));
+
+        assertThat(r.novas()).hasSize(1);
+        assertThat(r.duplicadas()).isEmpty();
+    }
+
+    @Test
+    void confirmadaCujoLancamentoFoiApagadoPodeVoltar() {
+        // Apagar o lançamento desfaz o vínculo e deixa a pendente órfã como CONFIRMADA.
+        // Apagar foi decisão do usuário: reimportar tem de conseguir trazer de volta.
+        var orfa = jaNoBanco("Mercado", "230.00", "2026-12-15", TipoTransacao.DESPESA, "FIT001");
+        orfa.setStatus(StatusTransacao.CONFIRMADA);
+        orfa.setLancamento(null);
+        var doArquivo = importada("Mercado", "230.00", "2026-12-15", TipoTransacao.DESPESA, "FIT001");
+
+        var r = detector.separar(List.of(doArquivo), List.of(orfa));
+
+        assertThat(r.novas()).hasSize(1);
+        assertThat(r.duplicadas()).isEmpty();
+    }
+
+    @Test
+    void confirmadaComLancamentoVivoSegueBloqueando() {
+        var viva = jaNoBanco("Mercado", "230.00", "2026-12-15", TipoTransacao.DESPESA, "FIT001");
+        viva.setStatus(StatusTransacao.CONFIRMADA);
+        viva.setLancamento(Lancamento.builder().id(7L).build());
+        var doArquivo = importada("Mercado", "230.00", "2026-12-15", TipoTransacao.DESPESA, "FIT001");
+
+        var r = detector.separar(List.of(doArquivo), List.of(viva));
+
+        assertThat(r.novas()).isEmpty();
+        assertThat(r.duplicadas()).hasSize(1);
+    }
+
+    @Test
+    void umaLinhaDoBancoNaoAbsorveDuasTransacoesDoArquivo() {
+        // OFX em que um bloco vem sem FITID. A linha do banco casa pelo FITID com a
+        // primeira; a segunda não pode casar com a mesma linha pela chave natural.
+        var noBanco = jaNoBanco("Café", "7.50", "2026-12-05", TipoTransacao.DESPESA, "FIT001");
+        var comFitid = importada("Café", "7.50", "2026-12-05", TipoTransacao.DESPESA, "FIT001");
+        var semFitid = importada("Café", "7.50", "2026-12-05", TipoTransacao.DESPESA, null);
+
+        var r = detector.separar(List.of(comFitid, semFitid), List.of(noBanco));
+
+        assertThat(r.novas()).hasSize(1);
+        assertThat(r.duplicadas()).hasSize(1);
+    }
+
+    @Test
+    void duplicadasTrazemAsTransacoesPuladasParaMostrarAoUsuario() {
+        var t = importada("Padaria do Zé", "12.90", "2026-12-05", TipoTransacao.DESPESA, "FIT001");
+
+        var r = detector.separar(List.of(t), List.of(comoJaGravada(t)));
+
+        assertThat(r.duplicadas()).extracting(TransacaoImportada::descricao).containsExactly("Padaria do Zé");
+    }
+
     @Test
     void arquivoVazioNaoQuebra() {
         assertThat(detector.separar(List.of(), List.of()).novas()).isEmpty();
-        assertThat(detector.separar(null, List.of()).duplicadas()).isZero();
+        assertThat(detector.separar(null, List.of()).duplicadas()).isEmpty();
     }
 
     @Test
@@ -148,7 +217,7 @@ class DetectorDuplicatasTest {
         var noBanco = jaNoBanco("Mercado", "230.5", "2026-12-15", TipoTransacao.DESPESA, null);
         var doArquivo = importada("Mercado", "230.50", "2026-12-15", TipoTransacao.DESPESA, null);
 
-        assertThat(detector.separar(List.of(doArquivo), List.of(noBanco)).duplicadas()).isEqualTo(1);
+        assertThat(detector.separar(List.of(doArquivo), List.of(noBanco)).duplicadas()).hasSize(1);
     }
 
     @Test
@@ -156,7 +225,7 @@ class DetectorDuplicatasTest {
         var noBanco = jaNoBanco("Padaria do Zé", "12.90", "2026-12-05", TipoTransacao.DESPESA, null);
         var doArquivo = importada("  PADARIA  DO  ZÉ ", "12.90", "2026-12-05", TipoTransacao.DESPESA, null);
 
-        assertThat(detector.separar(List.of(doArquivo), List.of(noBanco)).duplicadas()).isEqualTo(1);
+        assertThat(detector.separar(List.of(doArquivo), List.of(noBanco)).duplicadas()).hasSize(1);
     }
 
     @Test
@@ -168,7 +237,7 @@ class DetectorDuplicatasTest {
         var r = detector.separar(List.of(entrada), List.of(saida));
 
         assertThat(r.novas()).hasSize(1);
-        assertThat(r.duplicadas()).isZero();
+        assertThat(r.duplicadas()).isEmpty();
     }
 
     @Test
@@ -179,6 +248,6 @@ class DetectorDuplicatasTest {
         var r = detector.separar(List.of(janeiro), List.of(dezembro));
 
         assertThat(r.novas()).hasSize(1);
-        assertThat(r.duplicadas()).isZero();
+        assertThat(r.duplicadas()).isEmpty();
     }
 }

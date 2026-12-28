@@ -9,5 +9,6 @@ public record ExtratoUploadResponse(
         int totalTransacoes,
         int autoConfirmadas,
         int duplicadasIgnoradas,
-        List<TransacaoPendenteResponse> transacoes
+        List<TransacaoPendenteResponse> transacoes,
+        List<TransacaoDuplicadaResponse> duplicadas
 ) {}
