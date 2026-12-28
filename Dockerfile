@@ -8,6 +8,10 @@ RUN mvn clean package -DskipTests -q
 
 FROM eclipse-temurin:17-jre
 WORKDIR /app
+# O código usa LocalDate.now() e YearMonth.now() em vários services.
+# Sem isso o container roda em UTC e, entre 21h e 23h59 no horário de
+# Brasília, lançamento e fatura caem no dia (e às vezes no mês) seguinte.
+ENV TZ=America/Bahia
 COPY --from=build /app/target/financeiro-0.0.1-SNAPSHOT.jar app.jar
 EXPOSE 8080
 # Exec form: signal handling correto (sem sh wrapper)
