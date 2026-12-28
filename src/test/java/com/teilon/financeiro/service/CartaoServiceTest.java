@@ -16,6 +16,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
 import java.util.Optional;
@@ -43,21 +44,23 @@ class CartaoServiceTest {
     @BeforeEach
     void setUp() {
         usuario = Usuario.builder().id(1L).nome("Teilon").email("t@t.com").senha("x").build();
+        // Vencimento no próprio dia de hoje: pela regra de CartaoService.mesCompetencia,
+        // a fatura em aberto é a do mês corrente, qualquer que seja o dia em que o teste rode.
         cartao = CartaoCredito.builder()
                 .id(10L).nome("Nubank").limite(new BigDecimal("5000.00"))
-                .diaVencimento(10).cor("#8A05BE").usuario(usuario).build();
+                .diaVencimento(LocalDate.now().getDayOfMonth()).cor("#8A05BE").usuario(usuario).build();
     }
 
     @Test
-    void listar_combinaCartaoComFaturaDoMesAtual() {
+    void listar_combinaCartaoComFaturaDaCompetenciaAberta() {
         YearMonth m = YearMonth.now();
         FaturaMensalCartao fat = FaturaMensalCartao.builder()
                 .cartao(cartao).mes(m.getMonthValue()).ano(m.getYear())
                 .valor(new BigDecimal("1234.56")).usuario(usuario).build();
         when(usuarioService.getAutenticado()).thenReturn(usuario);
-        when(faturaRepo.findByUsuarioAndMesAndAno(usuario, m.getMonthValue(), m.getYear()))
-                .thenReturn(List.of(fat));
         when(cartaoRepository.findAllByUsuario(usuario)).thenReturn(List.of(cartao));
+        when(faturaRepo.findByCartaoAndMesAndAno(cartao, m.getMonthValue(), m.getYear()))
+                .thenReturn(Optional.of(fat));
 
         List<CartaoResponse> result = cartaoService.listar();
 
@@ -71,14 +74,22 @@ class CartaoServiceTest {
     void listar_semFaturaNoMesRetornaZero() {
         YearMonth m = YearMonth.now();
         when(usuarioService.getAutenticado()).thenReturn(usuario);
-        when(faturaRepo.findByUsuarioAndMesAndAno(usuario, m.getMonthValue(), m.getYear()))
-                .thenReturn(List.of());
         when(cartaoRepository.findAllByUsuario(usuario)).thenReturn(List.of(cartao));
+        when(faturaRepo.findByCartaoAndMesAndAno(cartao, m.getMonthValue(), m.getYear()))
+                .thenReturn(Optional.empty());
 
         List<CartaoResponse> result = cartaoService.listar();
 
         assertThat(result.get(0).faturaMesAtual()).isEqualByComparingTo("0");
         assertThat(result.get(0).limiteDisponivel()).isEqualByComparingTo("5000.00");
+    }
+
+    @Test
+    void listar_semCartaoRetornaListaVazia() {
+        when(usuarioService.getAutenticado()).thenReturn(usuario);
+        when(cartaoRepository.findAllByUsuario(usuario)).thenReturn(List.of());
+
+        assertThat(cartaoService.listar()).isEmpty();
     }
 
     @Test
@@ -132,13 +143,29 @@ class CartaoServiceTest {
     }
 
     @Test
-    void totalFaturas_delegaSomaParaQueryDoMesCorrente() {
+    void totalFaturas_somaFaturasAbertasDeTodosOsCartoes() {
         YearMonth m = YearMonth.now();
-        when(faturaRepo.sumByUsuarioAndCompetencia(usuario, m.getMonthValue(), m.getYear()))
-                .thenReturn(new BigDecimal("3210.00"));
+        CartaoCredito semFatura = CartaoCredito.builder()
+                .id(11L).nome("Inter").limite(new BigDecimal("2000.00"))
+                .diaVencimento(LocalDate.now().getDayOfMonth()).cor("#FF7A00").usuario(usuario).build();
+        FaturaMensalCartao fat = FaturaMensalCartao.builder()
+                .cartao(cartao).mes(m.getMonthValue()).ano(m.getYear())
+                .valor(new BigDecimal("3210.00")).usuario(usuario).build();
+        when(cartaoRepository.findAllByUsuario(usuario)).thenReturn(List.of(cartao, semFatura));
+        when(faturaRepo.findByCartaoAndMesAndAno(cartao, m.getMonthValue(), m.getYear()))
+                .thenReturn(Optional.of(fat));
+        when(faturaRepo.findByCartaoAndMesAndAno(semFatura, m.getMonthValue(), m.getYear()))
+                .thenReturn(Optional.empty());
 
         BigDecimal total = cartaoService.totalFaturas(usuario);
 
         assertThat(total).isEqualByComparingTo("3210.00");
+    }
+
+    @Test
+    void totalFaturas_semCartaoRetornaZero() {
+        when(cartaoRepository.findAllByUsuario(usuario)).thenReturn(List.of());
+
+        assertThat(cartaoService.totalFaturas(usuario)).isEqualByComparingTo("0");
     }
 }
