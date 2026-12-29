@@ -1,0 +1,41 @@
+name: CI
+
+# Roda a cada push na main e em toda branch enviada como pull request.
+# As branches de trabalho (item-*) passam a ser conferidas antes de virar main.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-e-testes:
+    name: Build e testes
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Preparar Java 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+          cache: maven
+
+      # clean de propósito: sem ele, a compilação incremental não recompila
+      # quem depende de um record cuja assinatura mudou, e o build passa
+      # escondendo erro que só aparece quando a aplicação sobe.
+      - name: Compilar e rodar os testes
+        run: ./mvnw -B clean verify
+
+      - name: Guardar o relatório dos testes quando falhar
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: relatorio-dos-testes
+          path: target/surefire-reports/
+          retention-days: 7
