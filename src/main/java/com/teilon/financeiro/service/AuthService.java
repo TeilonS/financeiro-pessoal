@@ -90,7 +90,8 @@ public class AuthService {
         emailService.enviarEmailRecuperacaoSenha(email, usuario.getNome(), link);
     }
 
-    public void alterarSenha(String emailAutenticado, String senhaAtual, String novaSenha) {
+    /** @return token novo, para o chamador trocar o cookie de quem alterou a senha */
+    public String alterarSenha(String emailAutenticado, String senhaAtual, String novaSenha) {
         var usuario = usuarioRepository.findByEmail(emailAutenticado)
                 .orElseThrow(() -> new jakarta.persistence.EntityNotFoundException("Usuário não encontrado"));
 
@@ -99,7 +100,21 @@ public class AuthService {
         }
 
         usuario.setSenha(passwordEncoder.encode(novaSenha));
+        usuario.setSenhaAlteradaEm(agoraEmSegundos());
         usuarioRepository.save(usuario);
+
+        // Cookie novo para quem trocou: ele continua logado neste aparelho,
+        // e só as outras sessões caem.
+        return jwtUtil.gerarToken(usuario.getEmail());
+    }
+
+    /**
+     * Agora, sem milissegundos. O JWT guarda a emissão em segundos inteiros: se a
+     * data da troca tivesse fração, o token emitido no mesmo segundo pareceria
+     * anterior a ela e o usuário seria deslogado do próprio aparelho.
+     */
+    private LocalDateTime agoraEmSegundos() {
+        return LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
     }
 
     @Transactional
@@ -118,6 +133,7 @@ public class AuthService {
                 .orElseThrow(() -> new jakarta.persistence.EntityNotFoundException("Usuário não encontrado"));
 
         usuario.setSenha(passwordEncoder.encode(novaSenha));
+        usuario.setSenhaAlteradaEm(agoraEmSegundos());
         usuarioRepository.save(usuario);
 
         resetToken.setUsed(true);

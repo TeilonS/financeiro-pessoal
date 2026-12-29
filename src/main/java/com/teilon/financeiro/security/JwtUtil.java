@@ -36,6 +36,13 @@ public class JwtUtil {
         return parsearClaims(token).getSubject();
     }
 
+    /** Momento em que o token foi emitido (claim iat), em segundos inteiros. */
+    public java.time.LocalDateTime extrairEmissao(String token) {
+        Date emitido = parsearClaims(token).getIssuedAt();
+        return emitido == null ? null
+                : java.time.LocalDateTime.ofInstant(emitido.toInstant(), java.time.ZoneId.systemDefault());
+    }
+
     public boolean tokenValido(String token) {
         try {
             var claims = parsearClaims(token);

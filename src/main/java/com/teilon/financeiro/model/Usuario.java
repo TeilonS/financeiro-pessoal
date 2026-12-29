@@ -27,4 +27,18 @@ public class Usuario {
 
     @Column(precision = 15, scale = 2)
     private java.math.BigDecimal reservaEmergencia;
+
+    /**
+     * Quando a senha foi trocada pela última vez, truncado para segundos.
+     *
+     * <p>Token emitido antes disso é recusado, para que trocar a senha derrube as
+     * sessões abertas em outros aparelhos. Truncado porque o JWT guarda a emissão
+     * em segundos inteiros: com milissegundos, o cookie novo emitido logo após a
+     * troca pareceria anterior a ela e seria recusado na hora.
+     *
+     * <p>Aceita nulo: quem nunca trocou a senha não tem a data, e aí nenhum token
+     * é recusado por este motivo.
+     */
+    @Column
+    private java.time.LocalDateTime senhaAlteradaEm;
 }

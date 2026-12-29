@@ -68,11 +68,16 @@ public class AuthController {
     }
 
     @PutMapping("/change-password")
-    @Operation(summary = "Alterar senha do usuário autenticado")
+    @Operation(summary = "Alterar senha. Derruba as sessões abertas em outros aparelhos")
     public ResponseEntity<Void> alterarSenha(
             @Valid @RequestBody AlterarSenhaRequest request,
-            @AuthenticationPrincipal UserDetails userDetails) {
-        authService.alterarSenha(userDetails.getUsername(), request.senhaAtual(), request.novaSenha());
+            @AuthenticationPrincipal UserDetails userDetails,
+            HttpServletResponse response) {
+        String tokenNovo = authService.alterarSenha(
+                userDetails.getUsername(), request.senhaAtual(), request.novaSenha());
+        // Quem trocou continua logado aqui; os tokens antigos, inclusive os de
+        // outros aparelhos, passam a ser recusados pelo filtro.
+        adicionarCookieAuth(response, tokenNovo);
         return ResponseEntity.noContent().build();
     }
 
