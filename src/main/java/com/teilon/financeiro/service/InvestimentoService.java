@@ -1,6 +1,7 @@
 package com.teilon.financeiro.service;
 
 import com.teilon.financeiro.dto.InvestimentoRequest;
+import com.teilon.financeiro.dto.AtualizacaoCotacoesResponse;
 import com.teilon.financeiro.dto.ExclusaoPreviaResponse;
 import com.teilon.financeiro.dto.InvestimentoResponse;
 import com.teilon.financeiro.dto.SnapshotRequest;
@@ -148,15 +149,24 @@ public class InvestimentoService {
                 .stream().map(SnapshotResponse::of).toList();
     }
 
-    /** Atualiza o preço de todos os ativos com ticker cadastrado. */
+    /**
+     * Atualiza o preço de todos os ativos com ticker cadastrado e conta o que
+     * deu certo. Quem chama precisa do número: antes a tela dizia que tudo
+     * tinha dado certo mesmo quando nenhum preço voltava.
+     */
     @Transactional
-    public int atualizarCotacoes() {
+    public AtualizacaoCotacoesResponse atualizarCotacoes() {
         Usuario usuario = usuarioService.getAutenticado();
         List<Investimento> comTicker = investimentoRepository.findAllByUsuario(usuario).stream()
                 .filter(i -> i.getTicker() != null && !i.getTicker().isBlank())
                 .toList();
 
+        if (cotacaoService.semChave() && !comTicker.isEmpty()) {
+            log.warn("BRAPI_TOKEN não configurado: a brapi recusa consultas sem chave e nenhuma cotação será atualizada");
+        }
+
         int atualizados = 0;
+        List<String> falharam = new ArrayList<>();
         for (Investimento i : comTicker) {
             BigDecimal preco = cotacaoService.buscarPreco(i.getTicker());
             if (preco != null) {
@@ -164,9 +174,11 @@ public class InvestimentoService {
                 i.setUltimaAtualizacaoPreco(LocalDateTime.now());
                 investimentoRepository.save(i);
                 atualizados++;
+            } else {
+                falharam.add(i.getTicker());
             }
         }
-        return atualizados;
+        return new AtualizacaoCotacoesResponse(comTicker.size(), atualizados, falharam);
     }
 
     public BigDecimal calcularTotalInvestido(Usuario usuario) {

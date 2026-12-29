@@ -1,5 +1,6 @@
 package com.teilon.financeiro.controller;
 
+import com.teilon.financeiro.dto.AtualizacaoCotacoesResponse;
 import com.teilon.financeiro.dto.ExclusaoPreviaResponse;
 import com.teilon.financeiro.dto.InvestimentoRequest;
 import com.teilon.financeiro.dto.InvestimentoResponse;
@@ -71,8 +72,7 @@ public class InvestimentoController {
 
     @PostMapping("/atualizar-cotacoes")
     @Operation(summary = "Buscar preço atual de todos os ativos com ticker cadastrado")
-    public ResponseEntity<Void> atualizarCotacoes() {
-        investimentoService.atualizarCotacoes();
-        return ResponseEntity.noContent().build();
+    public AtualizacaoCotacoesResponse atualizarCotacoes() {
+        return investimentoService.atualizarCotacoes();
     }
 }

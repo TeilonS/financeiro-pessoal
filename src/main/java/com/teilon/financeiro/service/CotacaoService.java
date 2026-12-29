@@ -1,6 +1,10 @@
 package com.teilon.financeiro.service;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
@@ -16,6 +20,19 @@ public class CotacaoService {
     private final RestTemplate restTemplate = new RestTemplate();
 
     /**
+     * Chave da brapi.dev. Sem ela a API responde 401 desde que passou a exigir
+     * cadastro, e toda atualização falha em silêncio. Vem da variável de
+     * ambiente BRAPI_TOKEN.
+     */
+    @Value("${brapi.token:}")
+    private String brapiToken;
+
+    /** true quando a chave não foi configurada — serve para avisar quem chamou. */
+    public boolean semChave() {
+        return brapiToken == null || brapiToken.isBlank();
+    }
+
+    /**
      * Busca o preço atual de um ativo da B3 via brapi.dev.
      * Retorna null se o ticker for inválido ou a API estiver indisponível.
      */
@@ -24,7 +41,10 @@ public class CotacaoService {
         if (ticker == null || ticker.isBlank()) return null;
         String url = "https://brapi.dev/api/quote/" + ticker.toUpperCase().trim();
         try {
-            ResponseEntity<Map> response = restTemplate.getForEntity(url, Map.class);
+            HttpHeaders headers = new HttpHeaders();
+            if (!semChave()) headers.setBearerAuth(brapiToken.trim());
+            ResponseEntity<Map> response = restTemplate.exchange(
+                    url, HttpMethod.GET, new HttpEntity<>(headers), Map.class);
             Map<?, ?> body = response.getBody();
             if (body == null) return null;
 
