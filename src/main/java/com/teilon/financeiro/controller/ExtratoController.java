@@ -23,7 +23,7 @@ import java.util.Map;
 @RequestMapping("/extrato")
 @RequiredArgsConstructor
 @Tag(name = "Extrato", description = "Importação de extrato bancário")
-@SecurityRequirement(name = "bearerAuth")
+@SecurityRequirement(name = "cookieAuth")
 public class ExtratoController {
 
     private final ExtratoService extratoService;

@@ -19,7 +19,7 @@ import java.util.Map;
 @RequestMapping("/cartoes")
 @RequiredArgsConstructor
 @Tag(name = "Cartões de Crédito")
-@SecurityRequirement(name = "bearerAuth")
+@SecurityRequirement(name = "cookieAuth")
 public class CartaoController {
 
     private final CartaoService cartaoService;

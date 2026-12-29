@@ -17,7 +17,7 @@ import java.util.List;
 @RequestMapping("/relatorios")
 @RequiredArgsConstructor
 @Tag(name = "Relatórios", description = "Análises e evolução financeira")
-@SecurityRequirement(name = "bearerAuth")
+@SecurityRequirement(name = "cookieAuth")
 public class RelatorioController {
 
     private final RelatorioService relatorioService;

@@ -18,7 +18,7 @@ import java.util.Map;
 @RequestMapping("/usuarios")
 @RequiredArgsConstructor
 @Tag(name = "Usuário")
-@SecurityRequirement(name = "bearerAuth")
+@SecurityRequirement(name = "cookieAuth")
 public class UsuarioController {
 
     private final UsuarioService usuarioService;

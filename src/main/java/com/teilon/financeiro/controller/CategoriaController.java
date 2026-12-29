@@ -18,7 +18,7 @@ import java.util.List;
 @RequestMapping("/categorias")
 @RequiredArgsConstructor
 @Tag(name = "Categorias")
-@SecurityRequirement(name = "bearerAuth")
+@SecurityRequirement(name = "cookieAuth")
 public class CategoriaController {
 
     private final CategoriaService categoriaService;

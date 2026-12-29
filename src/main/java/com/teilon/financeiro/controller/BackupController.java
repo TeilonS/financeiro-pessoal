@@ -16,7 +16,7 @@ import java.util.Map;
 @RequestMapping("/backup")
 @RequiredArgsConstructor
 @Tag(name = "Backup", description = "Exportar e importar dados")
-@SecurityRequirement(name = "bearerAuth")
+@SecurityRequirement(name = "cookieAuth")
 public class BackupController {
 
     private final BackupService backupService;

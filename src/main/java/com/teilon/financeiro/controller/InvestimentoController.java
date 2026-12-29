@@ -22,7 +22,7 @@ import java.util.List;
 @RequestMapping("/investimentos")
 @RequiredArgsConstructor
 @Tag(name = "Investimentos")
-@SecurityRequirement(name = "bearerAuth")
+@SecurityRequirement(name = "cookieAuth")
 public class InvestimentoController {
 
     private final InvestimentoService investimentoService;

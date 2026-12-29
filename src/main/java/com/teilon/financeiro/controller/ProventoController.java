@@ -18,7 +18,7 @@ import java.util.List;
 @RequestMapping("/proventos")
 @RequiredArgsConstructor
 @Tag(name = "Proventos")
-@SecurityRequirement(name = "bearerAuth")
+@SecurityRequirement(name = "cookieAuth")
 public class ProventoController {
 
     private final ProventoService proventoService;

@@ -40,17 +40,17 @@ public class AuthController {
     @PostMapping("/register")
     @Operation(summary = "Registrar novo usuário")
     public ResponseEntity<AuthResponse> registrar(@Valid @RequestBody RegisterRequest request, HttpServletResponse response) {
-        AuthResponse authResponse = authService.registrar(request);
-        adicionarCookieAuth(response, authResponse.token());
-        return ResponseEntity.status(HttpStatus.CREATED).body(authResponse);
+        var resultado = authService.registrar(request);
+        adicionarCookieAuth(response, resultado.token());
+        return ResponseEntity.status(HttpStatus.CREATED).body(resultado.corpo());
     }
 
     @PostMapping("/login")
-    @Operation(summary = "Login e obtenção do token JWT")
+    @Operation(summary = "Login. O token vai no cookie httpOnly auth_token, não no corpo")
     public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request, HttpServletResponse response) {
-        AuthResponse authResponse = authService.login(request);
-        adicionarCookieAuth(response, authResponse.token());
-        return ResponseEntity.ok(authResponse);
+        var resultado = authService.login(request);
+        adicionarCookieAuth(response, resultado.token());
+        return ResponseEntity.ok(resultado.corpo());
     }
 
     @PostMapping("/forgot-password")

@@ -16,7 +16,7 @@ import java.util.Map;
 @RequestMapping("/orcamentos")
 @RequiredArgsConstructor
 @Tag(name = "Orçamentos")
-@SecurityRequirement(name = "bearerAuth")
+@SecurityRequirement(name = "cookieAuth")
 public class OrcamentoController {
 
     private final OrcamentoService orcamentoService;

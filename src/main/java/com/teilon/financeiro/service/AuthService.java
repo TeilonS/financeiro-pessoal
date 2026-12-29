@@ -33,7 +33,7 @@ public class AuthService {
     @Value("${frontend.url:http://localhost:5173}")
     private String frontendUrl;
 
-    public AuthResponse registrar(RegisterRequest request) {
+    public ResultadoAutenticacao registrar(RegisterRequest request) {
         if (usuarioRepository.existsByEmail(request.email())) {
             throw new IllegalStateException("Email já cadastrado");
         }
@@ -47,10 +47,17 @@ public class AuthService {
         usuarioRepository.save(usuario);
 
         var token = jwtUtil.gerarToken(usuario.getEmail());
-        return new AuthResponse(token, usuario.getEmail(), usuario.getNome());
+        return new ResultadoAutenticacao(token, new AuthResponse(usuario.getEmail(), usuario.getNome()));
     }
 
-    public AuthResponse login(LoginRequest request) {
+    /**
+     * O que o controller precisa para responder: o corpo público e o token, que
+     * vai só para o cookie httpOnly. Não é DTO de API — o token não sai daqui
+     * para o JSON.
+     */
+    public record ResultadoAutenticacao(String token, AuthResponse corpo) {}
+
+    public ResultadoAutenticacao login(LoginRequest request) {
         authenticationManager.authenticate(
                 new UsernamePasswordAuthenticationToken(request.email(), request.senha())
         );
@@ -58,7 +65,7 @@ public class AuthService {
         var usuario = usuarioRepository.findByEmail(request.email())
                 .orElseThrow(() -> new jakarta.persistence.EntityNotFoundException("Usuário não encontrado"));
         var token = jwtUtil.gerarToken(usuario.getEmail());
-        return new AuthResponse(token, usuario.getEmail(), usuario.getNome());
+        return new ResultadoAutenticacao(token, new AuthResponse(usuario.getEmail(), usuario.getNome()));
     }
 
     @Transactional

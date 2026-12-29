@@ -17,7 +17,7 @@ import java.util.List;
 @RequestMapping("/recorrencias")
 @RequiredArgsConstructor
 @Tag(name = "Recorrências", description = "Lançamentos recorrentes automáticos")
-@SecurityRequirement(name = "bearerAuth")
+@SecurityRequirement(name = "cookieAuth")
 public class RecorrenciaController {
 
     private final RecorrenciaService recorrenciaService;
