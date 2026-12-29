@@ -18,7 +18,6 @@ public class BackupService {
     private final UsuarioRepository usuarioRepository;
     private final CategoriaRepository categoriaRepository;
     private final LancamentoRepository lancamentoRepository;
-    private final MetaRepository metaRepository;
     private final OrcamentoMensalRepository orcamentoRepository;
     private final CartaoCreditoRepository cartaoRepository;
     private final FaturaMensalCartaoRepository faturaRepo;
@@ -46,16 +45,6 @@ public class BackupService {
                     m.put("data", l.getData().toString());
                     m.put("tipo", l.getTipo().name());
                     m.put("categoriaId", l.getCategoria() != null ? l.getCategoria().getId() : null);
-                    return m;
-                }).toList();
-
-        List<Map<String, Object>> metas = metaRepository.findAllByUsuario(usuario).stream()
-                .map(meta -> {
-                    Map<String, Object> m = new LinkedHashMap<>();
-                    m.put("valorLimite", meta.getValorLimite());
-                    m.put("mes", meta.getMes());
-                    m.put("ano", meta.getAno());
-                    m.put("categoriaId", meta.getCategoria().getId());
                     return m;
                 }).toList();
 
@@ -113,7 +102,6 @@ public class BackupService {
         backup.put("usuario", usuarioMap);
         backup.put("categorias", categorias);
         backup.put("lancamentos", lancamentos);
-        backup.put("metas", metas);
         backup.put("orcamentos", orcamentos);
         backup.put("cartoes", cartoes);
         backup.put("faturas", faturas);
@@ -188,33 +176,36 @@ public class BackupService {
             lancCount++;
         }
 
-        List<Map<String, Object>> metas = (List<Map<String, Object>>) backup.getOrDefault("metas", List.of());
-        int metaCount = 0;
-        for (Map<String, Object> meta : metas) {
-            Long catId = catIdMap.get(toLong(meta.get("categoriaId")));
-            if (catId == null) continue;
-            Optional<Categoria> cat = categoriaRepository.findById(catId);
-            if (cat.isEmpty()) continue;
-            metaRepository.save(Meta.builder()
-                    .valorLimite(toBD(meta.get("valorLimite")))
-                    .mes(toInt(meta.get("mes")))
-                    .ano(toInt(meta.get("ano")))
-                    .categoria(cat.get())
-                    .usuario(usuario)
-                    .build());
-            metaCount++;
-        }
+        // Backup gerado antes de Metas virar Orçamentos ainda traz a seção
+        // "metas". São a mesma coisa — limite por categoria e mês — então o
+        // arquivo antigo continua sendo lido, com as metas entrando como
+        // orçamento. Orçamento que já exista para a mesma categoria e mês
+        // vence: o arquivo não sobrescreve o que está no banco.
+        List<Map<String, Object>> metasAntigas =
+                (List<Map<String, Object>>) backup.getOrDefault("metas", List.of());
 
-        List<Map<String, Object>> orcamentos = (List<Map<String, Object>>) backup.getOrDefault("orcamentos", List.of());
+        List<Map<String, Object>> orcamentos = new ArrayList<>(
+                (List<Map<String, Object>>) backup.getOrDefault("orcamentos", List.of()));
+        orcamentos.addAll(metasAntigas);
         int orcCount = 0;
+        // Só um orçamento por categoria e mês: é restrição do banco, e o arquivo
+        // pode trazer a mesma competência duas vezes, uma como orçamento e outra
+        // como meta antiga. Sem esta checagem a importação inteira falharia.
+        Set<String> jaGravados = new HashSet<>();
         for (Map<String, Object> orc : orcamentos) {
             Long catId = catIdMap.get(toLong(orc.get("categoriaId")));
             if (catId == null) continue;
             Optional<Categoria> cat = categoriaRepository.findById(catId);
             if (cat.isEmpty()) continue;
+
+            Integer mes = toInt(orc.get("mes"));
+            Integer ano = toInt(orc.get("ano"));
+            if (!jaGravados.add(catId + "|" + mes + "|" + ano)) continue;
+            if (orcamentoRepository.existsByUsuarioAndCategoriaAndMesAndAno(usuario, cat.get(), mes, ano)) continue;
+
             orcamentoRepository.save(OrcamentoMensal.builder()
-                    .mes(toInt(orc.get("mes")))
-                    .ano(toInt(orc.get("ano")))
+                    .mes(mes)
+                    .ano(ano)
                     .valorLimite(toBD(orc.get("valorLimite")))
                     .categoria(cat.get())
                     .usuario(usuario)
@@ -278,7 +269,6 @@ public class BackupService {
         return Map.of(
                 "categorias", catIdMap.size(),
                 "lancamentos", lancCount,
-                "metas", metaCount,
                 "orcamentos", orcCount,
                 "cartoes", cartoes.size(),
                 "faturas", faturaCount,
