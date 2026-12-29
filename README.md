@@ -1,6 +1,6 @@
 # Financeiro Pessoal — API & Dashboard
 
-Sistema de controle financeiro pessoal completo, com importação de extratos, categorização inteligente, controle de cartões de crédito, metas e gestão de investimentos.
+Sistema de controle financeiro pessoal, com importação de extratos bancários, categorização automática por palavras-chave, controle de cartões de crédito, metas e acompanhamento de investimentos.
 
 ## 🚀 Tecnologias
 - **Backend:** Java 17, Spring Boot 3, Spring Security, JWT, JPA/Hibernate
@@ -11,7 +11,8 @@ Sistema de controle financeiro pessoal completo, com importação de extratos, c
 ## 🛠️ Funcionalidades
 - [x] **Gestão de Lançamentos:** CRUD completo de receitas e despesas com filtros por mês/ano.
 - [x] **Categorias Customizadas:** Organização por tipo e cores.
-- [x] **Importação de Extrato:** Suporte a arquivos OFX e CSV (Inter e C6 Bank).
+- [x] **Importação de Extrato:** arquivos OFX e CSV do Banco do Brasil, Bradesco, C6, Caixa, Inter e Nubank. Reimportar o mesmo extrato não duplica lançamento.
+- [x] **Categorização automática:** por palavras-chave e por regras que o app aprende quando você classifica uma transação. Não há IA nem chamada a serviço externo — a sugestão só vale para categorias do mesmo tipo (receita ou despesa) e, quando não há certeza, a transação vai para revisão.
 - [x] **Revisão de Transações:** Transações importadas ficam pendentes até a confirmação da categoria.
 - [x] **Metas e Orçamentos:** Definição de limites por categoria com alertas de estouro.
 - [x] **Cartões de Crédito:** Controle de faturas e limite disponível.

@@ -24,11 +24,18 @@
 - [x] POST /extrato/upload
 - [x] Criar TransacaoPendente para cada transação importada
 
-## Fase 5 — Categorização com IA
-- [ ] Integração Claude API
-- [ ] Lógica de confiança: ≥80% → Lancamento, <80% → TransacaoPendente
-- [ ] GET /extrato/pendentes
-- [ ] PUT /extrato/pendentes/{id} — usuário confirma
+## Fase 5 — Categorização automática
+
+Feita **sem IA**: por palavras-chave e por regras que o app aprende quando o
+usuário classifica uma transação (`service/parser/CategorizadorAutomatico.java`).
+A integração com IA continua só como ideia; nunca foi para o código.
+
+- [x] Categorização por palavras-chave
+- [x] Regras aprendidas ao confirmar uma transação (mínimo de 8 letras na chave)
+- [x] Só sugere categoria do mesmo tipo; sem casar, vai para revisão
+- [x] GET /extrato/pendentes
+- [x] POST /extrato/pendentes/{id}/confirmar — usuário confirma
+- [ ] Categorização por IA, como sugestão ao usuário — não iniciada
 
 ## Fase 6 — Investimentos ✓
 - [x] Entidades: Investimento, SnapshotMensal

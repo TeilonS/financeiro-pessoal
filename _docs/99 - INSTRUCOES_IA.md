@@ -1,5 +1,12 @@
 # INSTRUCOES_IA — Controle Financeiro Pessoal
 
+> **Correção de 28/12/2026.** Este documento descrevia uma categorização por
+> IA (Claude API) que **nunca existiu no código**. A categorização real é por
+> palavras-chave e por regras que o app aprende quando o usuário classifica uma
+> transação — em `service/parser/CategorizadorAutomatico.java`. Não há pasta
+> `ia/`, nem `ANTHROPIC_API_KEY`, nem pontuação de confiança. Os trechos abaixo
+> foram ajustados; o que falar de IA é plano antigo, não o que está no ar.
+
 ## Desenvolvedor
 Teilon Santos — Vitória da Conquista, BA
 Farmacêutico em transição para TI. ADS Uniasselvi. Stack principal: Python/Flask.
@@ -8,7 +15,7 @@ Este projeto é Java/Spring Boot — segundo projeto Java após o Condomínio.
 ## Contexto do projeto
 API REST de controle financeiro pessoal.
 Usado pessoalmente por Teilon E como portfólio para entrevistas.
-Diferenciais: importação de extrato OFX/CSV + categorização automática com IA + controle de investimentos.
+Diferenciais: importação de extrato OFX/CSV de 6 bancos + categorização automática por palavras-chave e regras aprendidas + controle de investimentos.
 
 ## Antes de qualquer tarefa
 1. Leia 00 - Visao Geral.md
@@ -31,7 +38,7 @@ Diferenciais: importação de extrato OFX/CSV + categorização automática com 
 - Todo repository deve filtrar por usuário autenticado
 - Bean Validation em todos os DTOs de entrada
 - @ControllerAdvice centralizado para exceções
-- Confiança IA: ≥80% → Lancamento direto, <80% → TransacaoPendente
+- Regra casou e do mesmo tipo → Lancamento direto; não casou → TransacaoPendente
 
 ## O que NÃO fazer
 - Não expor senha ou dados sensíveis na resposta

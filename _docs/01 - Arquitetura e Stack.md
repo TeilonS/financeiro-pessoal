@@ -1,5 +1,12 @@
 # Arquitetura e Stack — Controle Financeiro Pessoal
 
+> **Correção de 28/12/2026.** Este documento descrevia uma categorização por
+> IA (Claude API) que **nunca existiu no código**. A categorização real é por
+> palavras-chave e por regras que o app aprende quando o usuário classifica uma
+> transação — em `service/parser/CategorizadorAutomatico.java`. Não há pasta
+> `ia/`, nem `ANTHROPIC_API_KEY`, nem pontuação de confiança. Os trechos abaixo
+> foram ajustados; o que falar de IA é plano antigo, não o que está no ar.
+
 ## Stack
 | Camada | Tecnologia |
 |--------|-----------|
@@ -12,7 +19,7 @@
 | Build | Maven |
 | Documentação | Swagger / springdoc-openapi |
 | Extrato OFX | bibliotecas de parsing OFX/CSV |
-| IA categorização | Claude API (Anthropic) |
+| Categorização | Palavras-chave e regras aprendidas, no próprio backend |
 | Versionamento | Git + GitHub |
 
 ## Estrutura de pastas
@@ -37,7 +44,7 @@ financeiro-pessoal/
 │   │   │   ├── dto/             ← request/response
 │   │   │   ├── exception/       ← @ControllerAdvice
 │   │   │   ├── extrato/         ← parsers OFX e CSV
-│   │   │   ├── ia/              ← integração Claude API
+│   │   │   ├── parser/          ← leitores de OFX/CSV e o categorizador
 │   │   │   └── FinanceiroApplication.java
 │   │   └── resources/
 │   │       └── application.properties
@@ -55,7 +62,7 @@ financeiro-pessoal/
 | `Lancamento` | descrição, valor, data, tipo, categoria, usuario |
 | `Meta` | categoria, valor limite mensal, mês/ano |
 | `ExtratoBruto` | arquivo original, data upload, banco, status (PROCESSADO/PENDENTE) |
-| `TransacaoPendente` | descrição original, valor, data, sugestão IA, aguardando confirmação |
+| `TransacaoPendente` | descrição original, valor, data, categoria sugerida, FITID do OFX, aguardando confirmação |
 | `Investimento` | nome, instituição, tipo (renda fixa, ações, etc) |
 | `SnapshotMensal` | investimento, mês/ano, valor informado |
 
@@ -95,5 +102,5 @@ JWT_SECRET=
 DATABASE_URL=
 DATABASE_USERNAME=
 DATABASE_PASSWORD=
-ANTHROPIC_API_KEY=    ← para categorização com IA
+BRAPI_TOKEN=          ← cotações da B3 (brapi.dev); sem ela as cotações não atualizam
 ```
