@@ -4,6 +4,7 @@ import com.teilon.financeiro.dto.*;
 import com.teilon.financeiro.model.*;
 import com.teilon.financeiro.repository.*;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -15,6 +16,7 @@ import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.List;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class RecorrenciaService {
@@ -74,9 +76,21 @@ public class RecorrenciaService {
         List<Recorrencia> ativas = recorrenciaRepository.findAllByUsuarioAndAtivaTrue(usuario);
 
         List<LancamentoResponse> gerados = new ArrayList<>();
+        List<String> ignoradas = new ArrayList<>();
 
         for (Recorrencia r : ativas) {
-            List<LocalDate> datas = calcularDatasNoMes(r, mes, ano);
+            List<LocalDate> datas;
+            try {
+                datas = calcularDatasNoMes(r, mes, ano);
+            } catch (RuntimeException e) {
+                // Recorrência gravada antes da validação por frequência pode ter
+                // diaReferencia impossível (semanal no "dia 8"). Uma ruim não pode
+                // impedir a geração das outras.
+                log.warn("Recorrência id={} ('{}') ignorada: diaReferencia {} não vale para {} ({})",
+                        r.getId(), r.getDescricao(), r.getDiaReferencia(), r.getFrequencia(), e.getMessage());
+                ignoradas.add(r.getDescricao());
+                continue;
+            }
 
             for (LocalDate data : datas) {
                 if (jaExiste(usuario, r, data)) continue;
@@ -94,7 +108,7 @@ public class RecorrenciaService {
             }
         }
 
-        return new GerarLancamentosResponse(gerados.size(), gerados);
+        return new GerarLancamentosResponse(gerados.size(), gerados, ignoradas);
     }
 
     private List<LocalDate> calcularDatasNoMes(Recorrencia r, int mes, int ano) {
@@ -110,6 +124,9 @@ public class RecorrenciaService {
             }
             case ANUAL -> {
                 // diaReferencia = mês do ano (1–12); só gera se o mês bater
+                if (r.getDiaReferencia() < 1 || r.getDiaReferencia() > 12) {
+                    throw new IllegalArgumentException("mês " + r.getDiaReferencia() + " não existe");
+                }
                 if (r.getDiaReferencia() == mes) {
                     LocalDate data = LocalDate.of(ano, mes, 1);
                     if (dentroDoPeriodo(r, data)) datas.add(data);
