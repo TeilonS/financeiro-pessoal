@@ -12,6 +12,10 @@ import java.util.Optional;
 
 public interface SnapshotMensalRepository extends JpaRepository<SnapshotMensal, Long> {
     List<SnapshotMensal> findAllByInvestimentoAndUsuarioOrderByAnoDescMesDesc(Investimento investimento, Usuario usuario);
+
+    long countByInvestimento(Investimento investimento);
+
+    void deleteAllByInvestimento(Investimento investimento);
     Optional<SnapshotMensal> findByInvestimentoAndMesAndAnoAndUsuario(Investimento investimento, Integer mes, Integer ano, Usuario usuario);
 
     @Query("SELECT s FROM SnapshotMensal s WHERE s.usuario = :usuario AND (s.ano * 100 + s.mes) = " +

@@ -17,6 +17,10 @@ public interface FaturaMensalCartaoRepository extends JpaRepository<FaturaMensal
 
     List<FaturaMensalCartao> findByCartaoOrderByAnoDescMesDesc(CartaoCredito cartao);
 
+    long countByCartao(CartaoCredito cartao);
+
+    void deleteAllByCartao(CartaoCredito cartao);
+
     List<FaturaMensalCartao> findByUsuarioAndMesAndAno(Usuario usuario, Integer mes, Integer ano);
 
     List<FaturaMensalCartao> findAllByUsuario(Usuario usuario);

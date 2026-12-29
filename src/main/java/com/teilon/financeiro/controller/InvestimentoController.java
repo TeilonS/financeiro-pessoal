@@ -1,5 +1,6 @@
 package com.teilon.financeiro.controller;
 
+import com.teilon.financeiro.dto.ExclusaoPreviaResponse;
 import com.teilon.financeiro.dto.InvestimentoRequest;
 import com.teilon.financeiro.dto.InvestimentoResponse;
 import com.teilon.financeiro.dto.SnapshotRequest;
@@ -41,6 +42,12 @@ public class InvestimentoController {
     @Operation(summary = "Atualizar investimento (nome, instituição, tipo)")
     public InvestimentoResponse atualizar(@PathVariable Long id, @Valid @RequestBody InvestimentoRequest request) {
         return investimentoService.atualizar(id, request);
+    }
+
+    @GetMapping("/{id}/exclusao-previa")
+    @Operation(summary = "O que será apagado junto com este investimento")
+    public ExclusaoPreviaResponse previaExclusao(@PathVariable Long id) {
+        return investimentoService.previaExclusao(id);
     }
 
     @DeleteMapping("/{id}")

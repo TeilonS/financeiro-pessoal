@@ -1,5 +1,6 @@
 package com.teilon.financeiro.controller;
 
+import com.teilon.financeiro.dto.ExclusaoPreviaResponse;
 import com.teilon.financeiro.dto.CartaoResponse;
 import com.teilon.financeiro.dto.FaturaRequest;
 import com.teilon.financeiro.dto.FaturaResponse;
@@ -36,6 +37,11 @@ public class CartaoController {
     @PutMapping("/{id}")
     public ResponseEntity<CartaoResponse> atualizar(@PathVariable Long id, @RequestBody Map<String, Object> body) {
         return ResponseEntity.ok(cartaoService.atualizar(id, body));
+    }
+
+    @GetMapping("/{id}/exclusao-previa")
+    public ExclusaoPreviaResponse previaExclusao(@PathVariable Long id) {
+        return cartaoService.previaExclusao(id);
     }
 
     @DeleteMapping("/{id}")

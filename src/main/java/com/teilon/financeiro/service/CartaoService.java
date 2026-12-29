@@ -1,6 +1,7 @@
 package com.teilon.financeiro.service;
 
 import com.teilon.financeiro.dto.CartaoResponse;
+import com.teilon.financeiro.dto.ExclusaoPreviaResponse;
 import com.teilon.financeiro.dto.FaturaResponse;
 import com.teilon.financeiro.model.CartaoCredito;
 import com.teilon.financeiro.model.FaturaMensalCartao;
@@ -16,6 +17,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -74,11 +76,28 @@ public class CartaoService {
             fat, saved.getDiaVencimento(), saved.getCor(), saved.getLimite().subtract(fat));
     }
 
+    /** O que será apagado junto com o cartão, para a tela avisar antes. */
+    public ExclusaoPreviaResponse previaExclusao(Long id) {
+        Usuario usuario = usuarioService.getAutenticado();
+        CartaoCredito c = cartaoRepository.findByIdAndUsuario(id, usuario)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Cartão não encontrado"));
+        long faturas = faturaRepo.countByCartao(c);
+        List<ExclusaoPreviaResponse.Vinculo> vinculos = new ArrayList<>();
+        if (faturas > 0) vinculos.add(ExclusaoPreviaResponse.vinculo(faturas, "fatura", "faturas"));
+        return new ExclusaoPreviaResponse(c.getNome(), vinculos);
+    }
+
+    /**
+     * Apaga o cartão e as faturas presas a ele, na mesma transação. Sem isso a
+     * chave estrangeira das faturas barra a exclusão e o usuário recebe 409 sem
+     * ter como resolver pela tela.
+     */
     @Transactional
     public void deletar(Long id) {
         Usuario usuario = usuarioService.getAutenticado();
         CartaoCredito c = cartaoRepository.findByIdAndUsuario(id, usuario)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Cartão não encontrado"));
+        faturaRepo.deleteAllByCartao(c);
         cartaoRepository.delete(c);
     }
 

@@ -1,6 +1,7 @@
 package com.teilon.financeiro.service;
 
 import com.teilon.financeiro.dto.InvestimentoRequest;
+import com.teilon.financeiro.dto.ExclusaoPreviaResponse;
 import com.teilon.financeiro.dto.InvestimentoResponse;
 import com.teilon.financeiro.dto.SnapshotRequest;
 import com.teilon.financeiro.dto.SnapshotResponse;
@@ -9,6 +10,7 @@ import com.teilon.financeiro.model.SnapshotMensal;
 import com.teilon.financeiro.model.TipoInvestimento;
 import com.teilon.financeiro.model.Usuario;
 import com.teilon.financeiro.repository.InvestimentoRepository;
+import com.teilon.financeiro.repository.ProventoRepository;
 import com.teilon.financeiro.repository.SnapshotMensalRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -19,6 +21,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -32,6 +35,7 @@ public class InvestimentoService {
     private final SnapshotMensalRepository snapshotRepository;
     private final UsuarioService usuarioService;
     private final CotacaoService cotacaoService;
+    private final ProventoRepository proventoRepository;
 
     public List<InvestimentoResponse> listar() {
         Usuario usuario = usuarioService.getAutenticado();
@@ -95,11 +99,31 @@ public class InvestimentoService {
         return InvestimentoResponse.of(saved, calcularSaldo(saved, saldos));
     }
 
+    /** O que será apagado junto com o investimento, para a tela avisar antes. */
+    public ExclusaoPreviaResponse previaExclusao(Long id) {
+        Usuario usuario = usuarioService.getAutenticado();
+        Investimento i = investimentoRepository.findByIdAndUsuario(id, usuario)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Investimento não encontrado"));
+        long saldos = snapshotRepository.countByInvestimento(i);
+        long proventos = proventoRepository.countByInvestimento(i);
+        List<ExclusaoPreviaResponse.Vinculo> vinculos = new ArrayList<>();
+        if (saldos > 0) vinculos.add(ExclusaoPreviaResponse.vinculo(saldos, "saldo mensal", "saldos mensais"));
+        if (proventos > 0) vinculos.add(ExclusaoPreviaResponse.vinculo(proventos, "provento", "proventos"));
+        return new ExclusaoPreviaResponse(i.getNome(), vinculos);
+    }
+
+    /**
+     * Apaga o investimento, os saldos mensais e os proventos presos a ele, na
+     * mesma transação. Sem isso as chaves estrangeiras barram a exclusão e o
+     * usuário recebe 409 sem ter como resolver pela tela.
+     */
     @Transactional
     public void deletar(Long id) {
         Usuario usuario = usuarioService.getAutenticado();
         Investimento i = investimentoRepository.findByIdAndUsuario(id, usuario)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Investimento não encontrado"));
+        proventoRepository.deleteAllByInvestimento(i);
+        snapshotRepository.deleteAllByInvestimento(i);
         investimentoRepository.delete(i);
     }
 
