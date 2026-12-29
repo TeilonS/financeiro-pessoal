@@ -8,3 +8,8 @@ data/
 mvnw.cmd
 .claude/
 _referencia-python/
+
+# Configuracao pessoal do Obsidian e imagem de referencia de layout:
+# ficam na pasta local, fora do repositorio
+_docs/.obsidian/
+referencia-dashboard.jpg
