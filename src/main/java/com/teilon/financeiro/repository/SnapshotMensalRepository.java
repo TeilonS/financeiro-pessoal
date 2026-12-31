@@ -13,6 +13,8 @@ import java.util.Optional;
 public interface SnapshotMensalRepository extends JpaRepository<SnapshotMensal, Long> {
     List<SnapshotMensal> findAllByInvestimentoAndUsuarioOrderByAnoDescMesDesc(Investimento investimento, Usuario usuario);
 
+    List<SnapshotMensal> findAllByUsuario(Usuario usuario);
+
     long countByInvestimento(Investimento investimento);
 
     void deleteAllByInvestimento(Investimento investimento);

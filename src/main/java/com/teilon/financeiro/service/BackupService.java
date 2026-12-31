@@ -23,6 +23,10 @@ public class BackupService {
     private final CartaoCreditoRepository cartaoRepository;
     private final FaturaMensalCartaoRepository faturaRepo;
     private final RecorrenciaRepository recorrenciaRepository;
+    private final InvestimentoRepository investimentoRepository;
+    private final SnapshotMensalRepository snapshotRepository;
+    private final ProventoRepository proventoRepository;
+    private final RegraCategorizacaoRepository regraRepository;
 
     public Map<String, Object> exportar() {
         Usuario usuario = usuarioService.getAutenticado();
@@ -96,7 +100,50 @@ public class BackupService {
                 }).toList();
 
         Map<String, Object> backup = new LinkedHashMap<>();
-        backup.put("versao", "1.0");
+        List<Map<String, Object>> investimentos = investimentoRepository.findAllByUsuario(usuario).stream()
+                .map(i -> {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("id", i.getId());
+                    m.put("nome", i.getNome());
+                    m.put("tipo", i.getTipo().name());
+                    m.put("instituicao", i.getInstituicao());
+                    m.put("ticker", i.getTicker());
+                    m.put("cotas", i.getCotas());
+                    m.put("precoUnitario", i.getPrecoUnitario());
+                    return m;
+                }).toList();
+
+        List<Map<String, Object>> saldosMensais = snapshotRepository.findAllByUsuario(usuario).stream()
+                .map(sn -> {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("investimentoId", sn.getInvestimento().getId());
+                    m.put("mes", sn.getMes());
+                    m.put("ano", sn.getAno());
+                    m.put("valor", sn.getValor());
+                    return m;
+                }).toList();
+
+        List<Map<String, Object>> proventos = proventoRepository.findByUsuarioOrderByAnoDescMesDesc(usuario).stream()
+                .map(pr -> {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("investimentoId", pr.getInvestimento().getId());
+                    m.put("mes", pr.getMes());
+                    m.put("ano", pr.getAno());
+                    m.put("valor", pr.getValor());
+                    return m;
+                }).toList();
+
+        List<Map<String, Object>> regras = regraRepository.findAllByUsuario(usuario).stream()
+                .map(rg -> {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("chave", rg.getChave());
+                    m.put("categoriaId", rg.getCategoria().getId());
+                    return m;
+                }).toList();
+
+        // 2.0 trouxe investimentos, saldos mensais, proventos e regras aprendidas.
+        // Arquivo 1.0 continua sendo lido: as seções novas simplesmente não vêm.
+        backup.put("versao", "2.0");
         backup.put("data", LocalDate.now().toString());
         Map<String, Object> usuarioMap = new LinkedHashMap<>();
         usuarioMap.put("reservaEmergencia", usuario.getReservaEmergencia());
@@ -107,6 +154,10 @@ public class BackupService {
         backup.put("cartoes", cartoes);
         backup.put("faturas", faturas);
         backup.put("recorrencias", recorrencias);
+        backup.put("investimentos", investimentos);
+        backup.put("saldosMensais", saldosMensais);
+        backup.put("proventos", proventos);
+        backup.put("regrasCategorizacao", regras);
         return backup;
     }
 
@@ -274,9 +325,14 @@ public class BackupService {
             }
         }
 
+        // O que não puder ser gravado é contado e explicado no fim, em vez de
+        // sumir num "continue" silencioso.
+        List<String> avisos = new ArrayList<>();
+
         List<Map<String, Object>> lancamentos = (List<Map<String, Object>>) backup.getOrDefault("lancamentos", List.of());
         int lancCount = 0;
         int lancPulados = 0;
+        int lancSemCategoria = 0;
 
         // Quantas vezes cada lançamento já existe na conta. Contar, e não apenas
         // marcar como existente, preserva repetição legítima: se a conta tem uma
@@ -293,9 +349,11 @@ public class BackupService {
 
         for (Map<String, Object> l : lancamentos) {
             Long catId = catIdMap.get(toLong(l.get("categoriaId")));
-            if (catId == null) continue;
-            Optional<Categoria> cat = categoriaRepository.findById(catId);
-            if (cat.isEmpty()) continue;
+            Optional<Categoria> cat = catId == null ? Optional.empty() : categoriaRepository.findById(catId);
+            if (cat.isEmpty()) {
+                lancSemCategoria++;
+                continue;
+            }
 
             if (pularRepetidos) {
                 String chave = chaveLancamento((String) l.get("descricao"), toBD(l.get("valor")),
@@ -357,6 +415,68 @@ public class BackupService {
             orcCount++;
         }
 
+        // --- seções que só existem a partir da versão 2.0 ---
+
+        List<Map<String, Object>> investimentos =
+                (List<Map<String, Object>>) backup.getOrDefault("investimentos", List.of());
+        Map<Long, Investimento> invPorIdDoArquivo = new HashMap<>();
+        for (Map<String, Object> i : investimentos) {
+            Investimento salvo = investimentoRepository.save(Investimento.builder()
+                    .nome((String) i.get("nome"))
+                    .tipo(TipoInvestimento.valueOf((String) i.get("tipo")))
+                    .instituicao((String) i.get("instituicao"))
+                    .ticker((String) i.get("ticker"))
+                    .cotas(i.get("cotas") == null ? null : toBD(i.get("cotas")))
+                    .precoUnitario(i.get("precoUnitario") == null ? null : toBD(i.get("precoUnitario")))
+                    .usuario(usuario)
+                    .build());
+            invPorIdDoArquivo.put(toLong(i.get("id")), salvo);
+        }
+
+        int saldoCount = 0, saldoDescartado = 0;
+        for (Map<String, Object> sn : (List<Map<String, Object>>) backup.getOrDefault("saldosMensais", List.of())) {
+            Investimento inv = invPorIdDoArquivo.get(toLong(sn.get("investimentoId")));
+            if (inv == null) { saldoDescartado++; continue; }
+            snapshotRepository.save(SnapshotMensal.builder()
+                    .investimento(inv).mes(toInt(sn.get("mes"))).ano(toInt(sn.get("ano")))
+                    .valor(toBD(sn.get("valor"))).usuario(usuario).build());
+            saldoCount++;
+        }
+
+        int proventoCount = 0, proventoDescartado = 0;
+        for (Map<String, Object> pr : (List<Map<String, Object>>) backup.getOrDefault("proventos", List.of())) {
+            Investimento inv = invPorIdDoArquivo.get(toLong(pr.get("investimentoId")));
+            if (inv == null) { proventoDescartado++; continue; }
+            proventoRepository.save(Provento.builder()
+                    .investimento(inv).mes(toInt(pr.get("mes"))).ano(toInt(pr.get("ano")))
+                    .valor(toBD(pr.get("valor"))).usuario(usuario).build());
+            proventoCount++;
+        }
+
+        int regraCount = 0, regraDescartada = 0;
+        Set<String> chavesGravadas = new HashSet<>();
+        for (Map<String, Object> rg : (List<Map<String, Object>>) backup.getOrDefault("regrasCategorizacao", List.of())) {
+            Long catId = catIdMap.get(toLong(rg.get("categoriaId")));
+            Optional<Categoria> cat = catId == null ? Optional.empty() : categoriaRepository.findById(catId);
+            String chave = (String) rg.get("chave");
+            if (cat.isEmpty() || chave == null || chave.isBlank()) { regraDescartada++; continue; }
+            // Uma regra por chave: a tabela espera isso e o código procura por ela.
+            if (!chavesGravadas.add(chave)) continue;
+            if (regraRepository.findByChaveAndUsuario(chave, usuario).isPresent()) continue;
+            regraRepository.save(RegraCategorizacao.builder()
+                    .chave(chave).categoria(cat.get()).usuario(usuario).build());
+            regraCount++;
+        }
+
+        if (lancSemCategoria > 0)
+            avisos.add(lancSemCategoria + " lançamento(s) ficaram de fora: a categoria deles não veio no arquivo");
+        if (saldoDescartado > 0)
+            avisos.add(saldoDescartado + " saldo(s) mensal(is) ficaram de fora: o investimento deles não veio no arquivo");
+        if (proventoDescartado > 0)
+            avisos.add(proventoDescartado + " provento(s) ficaram de fora: o investimento deles não veio no arquivo");
+        if (regraDescartada > 0)
+            avisos.add(regraDescartada + " regra(s) aprendida(s) ficaram de fora: a categoria delas não veio no arquivo");
+
         List<Map<String, Object>> cartoes = (List<Map<String, Object>>) backup.getOrDefault("cartoes", List.of());
         Map<Long, Long> cartIdMap = new HashMap<>();
         for (Map<String, Object> c : cartoes) {
@@ -410,7 +530,13 @@ public class BackupService {
             recCount++;
         }
 
-        return Map.of(
+        Map<String, Object> resumo = new LinkedHashMap<>();
+        resumo.put("investimentos", investimentos.size());
+        resumo.put("saldosMensais", saldoCount);
+        resumo.put("proventos", proventoCount);
+        resumo.put("regrasCategorizacao", regraCount);
+        resumo.put("avisos", avisos);
+        resumo.putAll(Map.of(
                 "categorias", catIdMap.size(),
                 "lancamentos", lancCount,
                 "lancamentosPulados", lancPulados,
@@ -418,7 +544,8 @@ public class BackupService {
                 "cartoes", cartoes.size(),
                 "faturas", faturaCount,
                 "recorrencias", recCount
-        );
+        ));
+        return resumo;
     }
 
     private BigDecimal toBD(Object val) {
