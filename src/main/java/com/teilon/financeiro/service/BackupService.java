@@ -1,5 +1,6 @@
 package com.teilon.financeiro.service;
 
+import com.teilon.financeiro.dto.PreviaImportacaoResponse;
 import com.teilon.financeiro.model.*;
 import com.teilon.financeiro.repository.*;
 import lombok.RequiredArgsConstructor;
@@ -109,9 +110,124 @@ public class BackupService {
         return backup;
     }
 
+    /**
+     * O que aconteceria se este arquivo fosse importado. Não grava nada.
+     *
+     * <p>A importação soma ao que já existe na conta: sem conferir antes, um
+     * arquivo importado duas vezes dobra os lançamentos em silêncio.
+     *
+     * <p>A lista de repetidos vem inteira, e não apenas contada, de propósito.
+     * "Mesma descrição, valor, data, tipo e categoria" tanto pode ser a mesma
+     * compra importada de novo quanto duas compras iguais no mesmo dia — quem
+     * sabe disso é a pessoa, não o app.
+     */
+    @SuppressWarnings("unchecked")
+    public PreviaImportacaoResponse previa(Map<String, Object> backup) {
+        Usuario usuario = usuarioService.getAutenticado();
+
+        var categorias  = (List<Map<String, Object>>) backup.getOrDefault("categorias", List.of());
+        var lancamentos = (List<Map<String, Object>>) backup.getOrDefault("lancamentos", List.of());
+        var orcamentos  = new ArrayList<>((List<Map<String, Object>>) backup.getOrDefault("orcamentos", List.of()));
+        orcamentos.addAll((List<Map<String, Object>>) backup.getOrDefault("metas", List.of()));
+
+        Map<Long, String> nomeNoArquivo = new HashMap<>();
+        for (var c : categorias) nomeNoArquivo.put(toLong(c.get("id")), (String) c.get("nome"));
+
+        // Tudo que já está na conta, carregado uma vez só — nada de consulta
+        // dentro de laço.
+        Set<String> nomesDaConta = new HashSet<>();
+        for (var c : categoriaRepository.findAllByUsuario(usuario)) nomesDaConta.add(c.getNome());
+
+        Set<String> orcamentosDaConta = new HashSet<>();
+        for (var o : orcamentoRepository.findAllByUsuario(usuario)) {
+            orcamentosDaConta.add(chaveOrcamento(o.getCategoria().getNome(), o.getMes(), o.getAno()));
+        }
+
+        Map<String, Integer> lancamentosDaConta = new HashMap<>();
+        for (var l : lancamentoRepository.findAllByUsuario(usuario)) {
+            lancamentosDaConta.merge(chaveLancamento(l.getDescricao(), l.getValor(), l.getData(),
+                    l.getTipo().name(), l.getCategoria() == null ? "" : l.getCategoria().getNome()),
+                    1, Integer::sum);
+        }
+
+        int categoriasNovas = 0;
+        Set<String> nomesVistos = new HashSet<>();
+        for (var c : categorias) {
+            String nome = (String) c.get("nome");
+            if (nomesVistos.add(nome) && !nomesDaConta.contains(nome)) categoriasNovas++;
+        }
+
+        // Conta por chave para respeitar repetição legítima: duas compras iguais
+        // no mesmo dia são duas, e só a diferença entra.
+        Map<String, Integer> contagemNoArquivo = new LinkedHashMap<>();
+        Map<String, Map<String, Object>> primeiroDaChave = new LinkedHashMap<>();
+        for (var l : lancamentos) {
+            String chave = chaveLancamento((String) l.get("descricao"), toBD(l.get("valor")),
+                    LocalDate.parse((String) l.get("data")), (String) l.get("tipo"),
+                    nomeNoArquivo.getOrDefault(toLong(l.get("categoriaId")), ""));
+            contagemNoArquivo.merge(chave, 1, Integer::sum);
+            primeiroDaChave.putIfAbsent(chave, l);
+        }
+
+        List<PreviaImportacaoResponse.LancamentoRepetido> repetidos = new ArrayList<>();
+        int lancamentosNovos = 0;
+        for (var e : contagemNoArquivo.entrySet()) {
+            int doArquivo = e.getValue();
+            int daConta = lancamentosDaConta.getOrDefault(e.getKey(), 0);
+            lancamentosNovos += Math.max(0, doArquivo - daConta);
+            if (daConta > 0) {
+                var l = primeiroDaChave.get(e.getKey());
+                repetidos.add(new PreviaImportacaoResponse.LancamentoRepetido(
+                        (String) l.get("descricao"), toBD(l.get("valor")),
+                        LocalDate.parse((String) l.get("data")), (String) l.get("tipo"),
+                        nomeNoArquivo.getOrDefault(toLong(l.get("categoriaId")), ""),
+                        doArquivo, daConta));
+            }
+        }
+
+        int orcamentosNovos = 0;
+        Set<String> orcamentosVistos = new HashSet<>();
+        for (var o : orcamentos) {
+            String chave = chaveOrcamento(nomeNoArquivo.getOrDefault(toLong(o.get("categoriaId")), ""),
+                    toInt(o.get("mes")), toInt(o.get("ano")));
+            if (orcamentosVistos.add(chave) && !orcamentosDaConta.contains(chave)) orcamentosNovos++;
+        }
+
+        return new PreviaImportacaoResponse(
+                String.valueOf(backup.getOrDefault("versao", "desconhecida")),
+                categorias.size(), categoriasNovas,
+                lancamentos.size(), lancamentosNovos,
+                orcamentos.size(), orcamentosNovos,
+                ((List<?>) backup.getOrDefault("cartoes", List.of())).size(),
+                ((List<?>) backup.getOrDefault("recorrencias", List.of())).size(),
+                repetidos);
+    }
+
+    /** Identidade de um lançamento, para comparar arquivo e conta. */
+    private String chaveLancamento(String descricao, BigDecimal valor, LocalDate data,
+                                   String tipo, String categoria) {
+        return texto(descricao) + "|"
+                + (valor == null ? "" : valor.stripTrailingZeros().toPlainString()) + "|"
+                + data + "|" + tipo + "|" + texto(categoria);
+    }
+
+    private String chaveOrcamento(String categoria, Integer mes, Integer ano) {
+        return texto(categoria) + "|" + mes + "|" + ano;
+    }
+
+    private String texto(String s) {
+        return s == null ? "" : s.trim().toLowerCase();
+    }
+
+    /**
+     * @param pularRepetidos quando verdadeiro, lançamento que já existe na conta
+     *                       (mesma descrição, valor, data, tipo e categoria) não
+     *                       é gravado de novo. A tela só oferece essa escolha
+     *                       depois de mostrar a lista pela prévia.
+     */
     @Transactional
     @SuppressWarnings("unchecked")
-    public Map<String, Object> importar(Map<String, Object> backup) {
+    public Map<String, Object> importar(Map<String, Object> backup, boolean pularRepetidos) {
         if (backup == null || backup.isEmpty()) {
             throw new IllegalArgumentException("Arquivo de backup vazio ou inválido");
         }
@@ -160,11 +276,39 @@ public class BackupService {
 
         List<Map<String, Object>> lancamentos = (List<Map<String, Object>>) backup.getOrDefault("lancamentos", List.of());
         int lancCount = 0;
+        int lancPulados = 0;
+
+        // Quantas vezes cada lançamento já existe na conta. Contar, e não apenas
+        // marcar como existente, preserva repetição legítima: se a conta tem uma
+        // e o arquivo traz duas, entra uma.
+        Map<String, Integer> saldoRepetidos = new HashMap<>();
+        if (pularRepetidos) {
+            for (Lancamento existente : lancamentoRepository.findAllByUsuario(usuario)) {
+                saldoRepetidos.merge(chaveLancamento(existente.getDescricao(), existente.getValor(),
+                        existente.getData(), existente.getTipo().name(),
+                        existente.getCategoria() == null ? "" : existente.getCategoria().getNome()),
+                        1, Integer::sum);
+            }
+        }
+
         for (Map<String, Object> l : lancamentos) {
             Long catId = catIdMap.get(toLong(l.get("categoriaId")));
             if (catId == null) continue;
             Optional<Categoria> cat = categoriaRepository.findById(catId);
             if (cat.isEmpty()) continue;
+
+            if (pularRepetidos) {
+                String chave = chaveLancamento((String) l.get("descricao"), toBD(l.get("valor")),
+                        LocalDate.parse((String) l.get("data")), (String) l.get("tipo"),
+                        cat.get().getNome());
+                int restante = saldoRepetidos.getOrDefault(chave, 0);
+                if (restante > 0) {
+                    saldoRepetidos.put(chave, restante - 1);
+                    lancPulados++;
+                    continue;
+                }
+            }
+
             lancamentoRepository.save(Lancamento.builder()
                     .descricao((String) l.get("descricao"))
                     .valor(toBD(l.get("valor")))
@@ -269,6 +413,7 @@ public class BackupService {
         return Map.of(
                 "categorias", catIdMap.size(),
                 "lancamentos", lancCount,
+                "lancamentosPulados", lancPulados,
                 "orcamentos", orcCount,
                 "cartoes", cartoes.size(),
                 "faturas", faturaCount,
