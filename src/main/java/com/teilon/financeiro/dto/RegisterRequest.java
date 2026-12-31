@@ -14,5 +14,12 @@ public record RegisterRequest(
 
         @NotBlank(message = "Senha é obrigatória")
         @Size(min = 6, message = "Senha deve ter no mínimo 6 caracteres")
-        String senha
+        String senha,
+
+        /**
+         * Código de convite. Só é exigido quando a variável de ambiente
+         * CONVITE_CADASTRO estiver definida no servidor; sem ela, o cadastro
+         * segue aberto como sempre foi.
+         */
+        String convite
 ) {}

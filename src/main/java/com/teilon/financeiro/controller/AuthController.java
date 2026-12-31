@@ -9,6 +9,7 @@ import com.teilon.financeiro.dto.ResetSenhaRequest;
 import com.teilon.financeiro.service.AuthService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -39,24 +40,29 @@ public class AuthController {
 
     @PostMapping("/register")
     @Operation(summary = "Registrar novo usuário")
-    public ResponseEntity<AuthResponse> registrar(@Valid @RequestBody RegisterRequest request, HttpServletResponse response) {
-        var resultado = authService.registrar(request);
+    public ResponseEntity<AuthResponse> registrar(@Valid @RequestBody RegisterRequest request,
+                                                  HttpServletResponse response,
+                                                  HttpServletRequest http) {
+        var resultado = authService.registrar(request, http);
         adicionarCookieAuth(response, resultado.token());
         return ResponseEntity.status(HttpStatus.CREATED).body(resultado.corpo());
     }
 
     @PostMapping("/login")
     @Operation(summary = "Login. O token vai no cookie httpOnly auth_token, não no corpo")
-    public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request, HttpServletResponse response) {
-        var resultado = authService.login(request);
+    public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request,
+                                              HttpServletResponse response,
+                                              HttpServletRequest http) {
+        var resultado = authService.login(request, http);
         adicionarCookieAuth(response, resultado.token());
         return ResponseEntity.ok(resultado.corpo());
     }
 
     @PostMapping("/forgot-password")
     @Operation(summary = "Solicitar link de recuperação de senha por email")
-    public ResponseEntity<Void> esqueciSenha(@Valid @RequestBody EsqueciSenhaRequest request) {
-        authService.solicitarRecuperacaoSenha(request.email());
+    public ResponseEntity<Void> esqueciSenha(@Valid @RequestBody EsqueciSenhaRequest request,
+                                             HttpServletRequest http) {
+        authService.solicitarRecuperacaoSenha(request.email(), http);
         return ResponseEntity.noContent().build();
     }
 
