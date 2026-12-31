@@ -8,12 +8,16 @@ import com.teilon.financeiro.model.Usuario;
 import com.teilon.financeiro.repository.PasswordResetTokenRepository;
 import com.teilon.financeiro.repository.UsuarioRepository;
 import com.teilon.financeiro.security.JwtUtil;
+import com.teilon.financeiro.security.ProtecaoForcaBruta;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -27,13 +31,20 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final AuthenticationManager authenticationManager;
     private final JwtUtil jwtUtil;
+    private final ProtecaoForcaBruta protecao;
+
+    /** Vazio deixa o cadastro aberto, que é o comportamento de hoje. */
+    @Value("${app.convite-cadastro:}")
+    private String conviteEsperado;
     private final PasswordResetTokenRepository tokenRepository;
     private final EmailService emailService;
 
     @Value("${frontend.url:http://localhost:5173}")
     private String frontendUrl;
 
-    public ResultadoAutenticacao registrar(RegisterRequest request) {
+    public ResultadoAutenticacao registrar(RegisterRequest request, HttpServletRequest http) {
+        protecao.verificar(http, request.email());
+        exigirConvite(request.convite(), http, request.email());
         if (usuarioRepository.existsByEmail(request.email())) {
             throw new IllegalStateException("Email já cadastrado");
         }
@@ -57,10 +68,34 @@ public class AuthService {
      */
     public record ResultadoAutenticacao(String token, AuthResponse corpo) {}
 
-    public ResultadoAutenticacao login(LoginRequest request) {
-        authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(request.email(), request.senha())
-        );
+    /**
+     * Recusa cadastro sem o código de convite, quando houver um configurado.
+     *
+     * <p>Com a variável vazia — que é como está hoje — o cadastro continua
+     * aberto a qualquer um que chegue na página. Definir CONVITE_CADASTRO no
+     * servidor fecha a porta sem precisar publicar nada.
+     */
+    private void exigirConvite(String informado, HttpServletRequest http, String email) {
+        if (conviteEsperado == null || conviteEsperado.isBlank()) return;
+        if (informado != null && conviteEsperado.trim().equals(informado.trim())) return;
+        // Conta como tentativa fracassada: sem isto, dava para adivinhar o
+        // código de convite sem limite nenhum.
+        protecao.registrarFalha(http, email);
+        throw new ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN,
+                "Código de convite inválido. Peça um a quem administra o app.");
+    }
+
+    public ResultadoAutenticacao login(LoginRequest request, HttpServletRequest http) {
+        protecao.verificar(http, request.email());
+        try {
+            authenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(request.email(), request.senha())
+            );
+        } catch (AuthenticationException e) {
+            protecao.registrarFalha(http, request.email());
+            throw e;
+        }
+        protecao.registrarSucesso(http, request.email());
 
         var usuario = usuarioRepository.findByEmail(request.email())
                 .orElseThrow(() -> new jakarta.persistence.EntityNotFoundException("Usuário não encontrado"));
@@ -69,7 +104,9 @@ public class AuthService {
     }
 
     @Transactional
-    public void solicitarRecuperacaoSenha(String email) {
+    public void solicitarRecuperacaoSenha(String email, HttpServletRequest http) {
+        protecao.verificar(http, email);
+        protecao.registrarFalha(http, email);  // conta sempre: pedir link não exige acertar nada
         var usuarioOpt = usuarioRepository.findByEmail(email);
         // Não revelar se email existe ou não (anti-enumeração)
         if (usuarioOpt.isEmpty()) return;
